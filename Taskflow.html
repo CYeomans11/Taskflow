@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>TaskFlow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body,#root{height:100%;width:100%;overflow:hidden;}
+  body{background:#080c14;font-family:'Outfit',sans-serif;color:#e2e8f0;}
+  ::-webkit-scrollbar{width:4px;height:4px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+  ::-webkit-scrollbar-thumb{background:#1e293b;border-radius:2px;}
+  input,textarea,select{font-family:'Outfit',sans-serif;}
+  input[type=date]::-webkit-calendar-picker-indicator{filter:invert(0.5);}
+  .tc{transition:all 0.15s ease;}
+  .tc:hover{background:#131b2b!important;transform:translateY(-1px);box-shadow:0 4px 20px rgba(0,0,0,0.4)!important;}
+  .ni{transition:background 0.12s;}
+  .ni:hover{background:rgba(255,255,255,0.04)!important;}
+  .bh{transition:all 0.12s ease;cursor:pointer;}
+  .bh:hover{opacity:0.85;transform:scale(0.98);}
+  .fade{animation:fi 0.18s ease;}
+  @keyframes fi{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
+  .col-scroll{overflow-y:auto;max-height:calc(100vh - 230px);}
+  @media(max-width:700px){
+    .sb-desktop{display:none!important;}
+    .mob-btn{display:flex!important;}
+    .header-row{flex-wrap:wrap;gap:8px!important;}
+    .filter-row{flex-wrap:wrap;gap:6px!important;}
+  }
+  @media(min-width:701px){
+    .mob-btn{display:none!important;}
+    .sb-mobile{display:none!important;}
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback, useRef } = React;
+
+const STATUSES = [
+  { id:"backlog", label:"Backlog",     color:"#475569" },
+  { id:"todo",    label:"To Do",       color:"#3b82f6" },
+  { id:"progress",label:"In Progress", color:"#f59e0b" },
+  { id:"review",  label:"Review",      color:"#a855f7" },
+  { id:"done",    label:"Done",        color:"#22c55e" },
+];
+const PRIORITIES = [
+  { id:"low",    label:"Low",    color:"#64748b" },
+  { id:"medium", label:"Medium", color:"#3b82f6" },
+  { id:"high",   label:"High",   color:"#f59e0b" },
+  { id:"urgent", label:"Urgent", color:"#ef4444" },
+];
+const WS_COLORS = ["#3b82f6","#10b981","#f59e0b","#ef4444","#8b5cf6","#ec4899","#06b6d4","#84cc16"];
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+
+const SEED = () => {
+  const w1=uid(),w2=uid(),p1=uid(),p2=uid(),p3=uid();
+  return { workspaces:[
+    { id:w1, name:"My Consultancy", color:"#3b82f6", projects:[
+      { id:p1, name:"Client Alpha", tasks:[
+        { id:uid(), title:"Discovery call prep", notes:"Review their brief and prepare questions about scope and timeline.", status:"done", priority:"high", dueDate:"", createdAt:new Date().toISOString() },
+        { id:uid(), title:"Proposal draft", notes:"Include pricing tiers and deliverables breakdown.", status:"progress", priority:"urgent", dueDate:new Date(Date.now()+3*86400000).toISOString().split("T")[0], createdAt:new Date().toISOString() },
+        { id:uid(), title:"Kickoff deck", notes:"", status:"todo", priority:"medium", dueDate:"", createdAt:new Date().toISOString() },
+      ]},
+      { id:p2, name:"Internal Marketing", tasks:[
+        { id:uid(), title:"Update LinkedIn profile", notes:"Add recent projects and testimonials.", status:"todo", priority:"low", dueDate:"", createdAt:new Date().toISOString() },
+        { id:uid(), title:"Write case study", notes:"Based on last quarter's project results.", status:"backlog", priority:"medium", dueDate:"", createdAt:new Date().toISOString() },
+      ]},
+    ]},
+    { id:w2, name:"Side Business", color:"#10b981", projects:[
+      { id:p3, name:"Product Launch", tasks:[
+        { id:uid(), title:"Landing page copy", notes:"Focus on the core value prop — keep it punchy.", status:"progress", priority:"high", dueDate:new Date(Date.now()+7*86400000).toISOString().split("T")[0], createdAt:new Date().toISOString() },
+        { id:uid(), title:"Set up Stripe", notes:"", status:"todo", priority:"high", dueDate:"", createdAt:new Date().toISOString() },
+        { id:uid(), title:"Beta tester outreach", notes:"Email the 20 people from the waitlist.", status:"backlog", priority:"medium", dueDate:"", createdAt:new Date().toISOString() },
+      ]},
+    ]},
+  ]};
+};
+
+const fmt = d => { if(!d) return ""; const dt=new Date(d); return dt.toLocaleDateString("en-GB",{day:"numeric",month:"short"}); };
+const isOver = d => { if(!d) return false; return new Date(d) < new Date(new Date().setHours(0,0,0,0)); };
+
+const MI = {width:"100%",background:"#060a12",border:"1px solid #0f172a",borderRadius:8,padding:"10px 12px",color:"#e2e8f0",fontSize:13,outline:"none",marginBottom:12,display:"block"};
+const MS = {width:"100%",background:"#060a12",border:"1px solid #0f172a",borderRadius:8,padding:"10px 12px",color:"#e2e8f0",fontSize:13,outline:"none",cursor:"pointer"};
+const LB = {fontSize:10,fontWeight:700,color:"#334155",textTransform:"uppercase",letterSpacing:1,marginBottom:6};
+
+function PBadge({p}){
+  const pr=PRIORITIES.find(x=>x.id===p);
+  if(!pr) return null;
+  return <span style={{fontSize:10,fontWeight:700,color:pr.color,background:`${pr.color}20`,borderRadius:4,padding:"2px 6px",textTransform:"uppercase",letterSpacing:0.5}}>{pr.label}</span>;
+}
+
+function TaskCard({task,projId,onEdit,onStatus}){
+  const st=STATUSES.find(s=>s.id===task.status);
+  const pr=PRIORITIES.find(p=>p.id===task.priority);
+  const over=isOver(task.dueDate);
+  return (
+    <div className="tc" onClick={()=>onEdit(task)} style={{background:"#0d1420",borderRadius:12,padding:"13px 13px 13px 16px",cursor:"pointer",border:"1px solid #0f172a",position:"relative",boxShadow:"0 2px 8px rgba(0,0,0,0.3)",marginBottom:8}}>
+      <div style={{position:"absolute",top:10,left:0,bottom:10,width:3,background:pr?.color||"#475569",borderRadius:"0 2px 2px 0"}}/>
+      <div style={{fontSize:13.5,fontWeight:500,color:task.status==="done"?"#334155":"#cbd5e1",marginBottom:task.notes?6:8,lineHeight:1.4,textDecoration:task.status==="done"?"line-through":"none"}}>{task.title}</div>
+      {task.notes && <div style={{fontSize:11.5,color:"#334155",marginBottom:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{task.notes}</div>}
+      <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
+        <PBadge p={task.priority}/>
+        {task.dueDate && <span style={{fontSize:11,color:over?"#ef4444":"#475569",display:"flex",alignItems:"center",gap:2}}>{over?"⚠️ ":"📅 "}{fmt(task.dueDate)}</span>}
+        <div style={{marginLeft:"auto"}}>
+          <select value={task.status} onChange={e=>{e.stopPropagation();onStatus(task.id,e.target.value,projId);}} onClick={e=>e.stopPropagation()} style={{background:"#080c14",border:"1px solid #0f172a",borderRadius:6,padding:"3px 6px",color:st?.color||"#475569",fontSize:10,fontWeight:600,cursor:"pointer",outline:"none"}}>
+            {STATUSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KanbanBoard({tasks,projId,onEdit,onStatus,onAdd}){
+  return (
+    <div style={{display:"flex",gap:14,minHeight:"100%",paddingBottom:16,overflowX:"auto"}}>
+      {STATUSES.map(st=>{
+        const col=tasks.filter(t=>t.status===st.id);
+        return (
+          <div key={st.id} style={{minWidth:248,width:248,flexShrink:0,display:"flex",flexDirection:"column"}}>
+            <div style={{display:"flex",alignItems:"center",gap:7,padding:"6px 2px 10px",borderBottom:`2px solid ${st.color}33`,marginBottom:8}}>
+              <div style={{width:8,height:8,borderRadius:"50%",background:st.color}}/>
+              <span style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:1}}>{st.label}</span>
+              <span style={{fontSize:10,color:"#334155",background:"#0d1420",borderRadius:4,padding:"1px 6px",marginLeft:2}}>{col.length}</span>
+            </div>
+            <div className="col-scroll">
+              {col.map(t=><TaskCard key={t.id} task={t} projId={projId} onEdit={onEdit} onStatus={onStatus}/>)}
+              <button onClick={()=>onAdd(st.id)} style={{width:"100%",padding:"8px",background:"transparent",border:"1px dashed #0f172a",borderRadius:10,color:"#1e293b",cursor:"pointer",fontSize:12,transition:"all 0.15s",marginTop:4}} onMouseOver={e=>{e.target.style.borderColor="#1e293b";e.target.style.color="#334155";}} onMouseOut={e=>{e.target.style.borderColor="#0f172a";e.target.style.color="#1e293b";}}>+ Add</button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ListView({tasks,projId,onEdit,onStatus}){
+  const grouped=STATUSES.map(s=>({s,tasks:tasks.filter(t=>t.status===s.id)})).filter(g=>g.tasks.length>0);
+  if(!tasks.length) return <div style={{textAlign:"center",padding:"60px 20px",color:"#334155",fontSize:14}}>No tasks match your filters</div>;
+  return (
+    <div style={{maxWidth:860}}>
+      {grouped.map(({s,tasks})=>(
+        <div key={s.id} style={{marginBottom:24}}>
+          <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+            <div style={{width:7,height:7,borderRadius:"50%",background:s.color}}/>
+            <span style={{fontSize:11,fontWeight:700,color:"#64748b",textTransform:"uppercase",letterSpacing:1}}>{s.label}</span>
+            <div style={{flex:1,height:1,background:"#0f172a",marginLeft:4}}/>
+            <span style={{fontSize:10,color:"#334155"}}>{tasks.length}</span>
+          </div>
+          {tasks.map(t=>(
+            <div key={t.id} className="tc" onClick={()=>onEdit(t)} style={{display:"flex",alignItems:"center",gap:12,padding:"11px 14px",background:"#0d1420",borderRadius:10,marginBottom:5,cursor:"pointer",border:"1px solid #0f172a"}}>
+              <div style={{width:14,height:14,borderRadius:"50%",border:`2px solid ${s.color}`,background:t.status==="done"?s.color:"transparent",flexShrink:0}}/>
+              <span style={{flex:1,fontSize:13.5,fontWeight:500,color:t.status==="done"?"#334155":"#cbd5e1",textDecoration:t.status==="done"?"line-through":"none",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t.title}</span>
+              {t.notes && <span style={{color:"#1e293b",fontSize:12,flexShrink:0}}>📝</span>}
+              <PBadge p={t.priority}/>
+              {t.dueDate && <span style={{fontSize:11,color:isOver(t.dueDate)?"#ef4444":"#475569",flexShrink:0}}>{isOver(t.dueDate)?"⚠️ ":""}{fmt(t.dueDate)}</span>}
+              <select value={t.status} onChange={e=>{e.stopPropagation();onStatus(t.id,e.target.value,projId);}} onClick={e=>e.stopPropagation()} style={{background:"#080c14",border:"1px solid #0f172a",borderRadius:6,padding:"3px 6px",color:"#475569",fontSize:11,cursor:"pointer",outline:"none",flexShrink:0}}>
+                {STATUSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TaskModal({task:init,pId,isNew,onSave,onDelete,onClose}){
+  const [t,setT]=useState({...init});
+  const set=(k,v)=>setT(x=>({...x,[k]:v}));
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:300,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={onClose}>
+      <div style={{background:"#0d1420",borderRadius:16,padding:24,width:"100%",maxWidth:500,border:"1px solid #0f172a",boxShadow:"0 30px 80px rgba(0,0,0,0.6)"}} onClick={e=>e.stopPropagation()} className="fade">
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
+          <span style={{fontSize:15,fontWeight:700,color:"#f1f5f9"}}>{isNew?"New Task":"Edit Task"}</span>
+          <button onClick={onClose} style={{background:"none",border:"none",color:"#475569",cursor:"pointer",fontSize:22,lineHeight:1}}>×</button>
+        </div>
+        <input value={t.title} onChange={e=>set("title",e.target.value)} placeholder="Task title…" autoFocus style={MI}/>
+        <textarea value={t.notes} onChange={e=>set("notes",e.target.value)} placeholder="Notes, links, details… drop anything here 📝" rows={5} style={{...MI,resize:"vertical",lineHeight:1.6}}/>
+        <div style={{display:"flex",gap:12,marginBottom:12}}>
+          <div style={{flex:1}}>
+            <div style={LB}>Status</div>
+            <select value={t.status} onChange={e=>set("status",e.target.value)} style={MS}>
+              {STATUSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+          </div>
+          <div style={{flex:1}}>
+            <div style={LB}>Priority</div>
+            <select value={t.priority} onChange={e=>set("priority",e.target.value)} style={MS}>
+              {PRIORITIES.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          </div>
+        </div>
+        <div style={{marginBottom:20}}>
+          <div style={LB}>Due Date</div>
+          <input type="date" value={t.dueDate||""} onChange={e=>set("dueDate",e.target.value)} style={MI}/>
+        </div>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8}}>
+          {!isNew && <button className="bh" onClick={()=>{if(window.confirm("Delete this task?"))onDelete(t.id,pId);}} style={{padding:"8px 14px",background:"transparent",border:"1px solid #ef4444",borderRadius:8,color:"#ef4444",fontSize:12}}>Delete</button>}
+          <div style={{display:"flex",gap:8,marginLeft:"auto"}}>
+            <button className="bh" onClick={onClose} style={{padding:"8px 14px",background:"#1e293b",border:"1px solid #1e293b",borderRadius:8,color:"#64748b",fontSize:12}}>Cancel</button>
+            <button className="bh" onClick={()=>onSave(t,pId)} style={{padding:"8px 16px",background:"#3b82f6",border:"none",borderRadius:8,color:"#fff",fontSize:12,fontWeight:700}}>{isNew?"Create Task":"Save Changes"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function QuickModal({title,placeholder,onConfirm,onClose}){
+  const [v,setV]=useState("");
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:300,display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={onClose}>
+      <div style={{background:"#0d1420",borderRadius:14,padding:22,width:"100%",maxWidth:380,border:"1px solid #0f172a",boxShadow:"0 20px 60px rgba(0,0,0,0.6)"}} onClick={e=>e.stopPropagation()} className="fade">
+        <div style={{fontSize:14,fontWeight:700,color:"#f1f5f9",marginBottom:14}}>{title}</div>
+        <input value={v} onChange={e=>setV(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&v.trim())onConfirm(v.trim());if(e.key==="Escape")onClose();}} placeholder={placeholder} autoFocus style={MI}/>
+        <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+          <button className="bh" onClick={onClose} style={{padding:"8px 14px",background:"#1e293b",border:"1px solid #1e293b",borderRadius:8,color:"#64748b",fontSize:12}}>Cancel</button>
+          <button className="bh" onClick={()=>v.trim()&&onConfirm(v.trim())} style={{padding:"8px 16px",background:"#3b82f6",border:"none",borderRadius:8,color:"#fff",fontSize:12,fontWeight:700}}>Create</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SidebarInner({data,wsId,projId,setWsId,setProjId,onAddWs,onAddProj,onDelWs,onDelProj,editingName,setEditingName,onRename}){
+  const [expanded,setExpanded]=useState({});
+  useEffect(()=>{ if(wsId) setExpanded(e=>({...e,[wsId]:true})); },[wsId]);
+  const totalTasks=data.workspaces.reduce((a,w)=>a+w.projects.reduce((b,p)=>b+p.tasks.length,0),0);
+  return (
+    <div style={{display:"flex",flexDirection:"column",height:"100%"}}>
+      <div style={{padding:"18px 14px 14px",borderBottom:"1px solid #0f172a",flexShrink:0}}>
+        <div style={{display:"flex",alignItems:"center",gap:9}}>
+          <div style={{width:32,height:32,borderRadius:8,background:"linear-gradient(135deg,#3b82f6,#8b5cf6)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0}}>⚡</div>
+          <div>
+            <div style={{fontSize:15,fontWeight:800,color:"#f1f5f9",letterSpacing:"-0.3px"}}>TaskFlow</div>
+            <div style={{fontSize:10,color:"#334155"}}>{totalTasks} tasks total</div>
+          </div>
+        </div>
+      </div>
+      <div style={{flex:1,overflow:"auto",padding:"10px 8px"}}>
+        <div style={{fontSize:10,fontWeight:700,color:"#334155",letterSpacing:1.2,textTransform:"uppercase",padding:"4px 8px 8px"}}>Workspaces</div>
+        {data.workspaces.map(ws=>{
+          const isOpen=expanded[ws.id];
+          const wsDone=ws.projects.reduce((a,p)=>a+p.tasks.filter(t=>t.status==="done").length,0);
+          const wsTotal=ws.projects.reduce((a,p)=>a+p.tasks.length,0);
+          return (
+            <div key={ws.id}>
+              <div className="ni" style={{padding:"7px 8px",borderRadius:8,cursor:"pointer",display:"flex",alignItems:"center",gap:7,marginBottom:1,background:wsId===ws.id&&!projId?"rgba(255,255,255,0.06)":"transparent",position:"relative"}} onClick={()=>{setWsId(ws.id);setExpanded(e=>({...e,[ws.id]:!e[ws.id]}));}}>
+                <div style={{width:9,height:9,borderRadius:"50%",background:ws.color,flexShrink:0}}/>
+                {editingName?.id===ws.id
+                  ? <input autoFocus style={{flex:1,background:"#0f172a",border:"1px solid #1e293b",borderRadius:5,padding:"2px 6px",color:"#e2e8f0",fontSize:12,outline:"none"}} defaultValue={ws.name} onBlur={e=>onRename("ws",ws.id,e.target.value)} onKeyDown={e=>{if(e.key==="Enter")onRename("ws",ws.id,e.target.value);if(e.key==="Escape")setEditingName(null);}} onClick={e=>e.stopPropagation()}/>
+                  : <span style={{flex:1,fontSize:12.5,fontWeight:600,color:"#94a3b8",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ws.name}</span>
+                }
+                <div style={{display:"flex",gap:4,alignItems:"center"}}>
+                  {wsTotal>0 && <span style={{fontSize:10,color:"#334155"}}>{wsDone}/{wsTotal}</span>}
+                  <span style={{color:"#334155",fontSize:10}}>{isOpen?"▾":"▸"}</span>
+                </div>
+              </div>
+              {isOpen && (
+                <div style={{marginLeft:16,marginBottom:4}}>
+                  {ws.projects.map(proj=>(
+                    <div key={proj.id} className="ni" style={{padding:"5px 8px",borderRadius:7,cursor:"pointer",display:"flex",alignItems:"center",gap:6,marginBottom:1,background:projId===proj.id?`${ws.color}18`:"transparent"}} onClick={()=>{setWsId(ws.id);setProjId(proj.id);}}>
+                      <span style={{color:projId===proj.id?ws.color:"#334155",fontSize:9}}>◆</span>
+                      {editingName?.id===proj.id
+                        ? <input autoFocus style={{flex:1,background:"#0f172a",border:"1px solid #1e293b",borderRadius:5,padding:"2px 6px",color:"#e2e8f0",fontSize:11,outline:"none"}} defaultValue={proj.name} onBlur={e=>onRename("proj",proj.id,e.target.value)} onKeyDown={e=>{if(e.key==="Enter")onRename("proj",proj.id,e.target.value);if(e.key==="Escape")setEditingName(null);}} onClick={e=>e.stopPropagation()}/>
+                        : <span style={{flex:1,fontSize:12,color:projId===proj.id?"#e2e8f0":"#64748b",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:projId===proj.id?600:400}}>{proj.name}</span>
+                      }
+                      <span style={{fontSize:10,color:"#334155",background:"#0d1420",borderRadius:4,padding:"1px 5px",flexShrink:0}}>{proj.tasks.length}</span>
+                      <div style={{display:"flex",gap:2,flexShrink:0}}>
+                        <button onClick={e=>{e.stopPropagation();setEditingName({id:proj.id,type:"proj"});}} style={{background:"transparent",border:"none",color:"#334155",cursor:"pointer",fontSize:9,padding:"1px 3px"}}>✎</button>
+                        <button onClick={e=>{e.stopPropagation();onDelProj(ws.id,proj.id);}} style={{background:"transparent",border:"none",color:"#334155",cursor:"pointer",fontSize:9,padding:"1px 3px"}}>✕</button>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="ni" style={{padding:"5px 8px",borderRadius:7,cursor:"pointer",display:"flex",alignItems:"center",gap:6,color:"#334155",fontSize:11}} onClick={()=>{setWsId(ws.id);onAddProj();}}>
+                    <span style={{fontSize:12}}>+</span> Add project
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <div className="ni" style={{padding:"8px",borderRadius:8,cursor:"pointer",display:"flex",alignItems:"center",gap:7,color:"#334155",fontSize:12,marginTop:10,border:"1px dashed #0f172a"}} onClick={onAddWs}>
+          <span style={{fontSize:14}}>+</span> Add workspace
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function App(){
+  const [data,setData]=useState(null);
+  const [wsId,setWsId]=useState(null);
+  const [projId,setProjId]=useState(null);
+  const [view,setView]=useState("kanban");
+  const [modal,setModal]=useState(null);
+  const [sidebarOpen,setSidebarOpen]=useState(false);
+  const [search,setSearch]=useState("");
+  const [fStatus,setFStatus]=useState("all");
+  const [fPriority,setFPriority]=useState("all");
+  const [loading,setLoading]=useState(true);
+  const [quickModal,setQuickModal]=useState(null);
+  const [editingName,setEditingName]=useState(null);
+
+  useEffect(()=>{
+    try{
+      const saved=localStorage.getItem("taskflow_v3");
+      setData(saved?JSON.parse(saved):SEED());
+    }catch{ setData(SEED()); }
+    setLoading(false);
+  },[]);
+
+  const save=useCallback(d=>{
+    setData(d);
+    try{ localStorage.setItem("taskflow_v3",JSON.stringify(d)); }catch{}
+  },[]);
+
+  useEffect(()=>{
+    if(!data) return;
+    const ws=data.workspaces.find(w=>w.id===wsId)||data.workspaces[0];
+    if(!ws) return;
+    if(wsId!==ws.id) setWsId(ws.id);
+    const proj=ws.projects.find(p=>p.id===projId)||ws.projects[0];
+    if(proj&&projId!==proj.id) setProjId(proj.id);
+    else if(!proj) setProjId(null);
+  },[data]);
+
+  if(loading) return <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",color:"#475569",fontSize:15}}>Loading TaskFlow…</div>;
+
+  const workspace=data.workspaces.find(w=>w.id===wsId);
+  const project=workspace?.projects.find(p=>p.id===projId);
+  const accent=workspace?.color||"#3b82f6";
+
+  const saveTask=(task,pId)=>{
+    const d=structuredClone(data);
+    for(const ws of d.workspaces){ const proj=ws.projects.find(p=>p.id===pId); if(!proj) continue; const idx=proj.tasks.findIndex(t=>t.id===task.id); if(idx>=0) proj.tasks[idx]=task; else proj.tasks.push(task); break; }
+    save(d); setModal(null);
+  };
+  const deleteTask=(taskId,pId)=>{
+    const d=structuredClone(data);
+    for(const ws of d.workspaces){ const proj=ws.projects.find(p=>p.id===pId); if(proj){ proj.tasks=proj.tasks.filter(t=>t.id!==taskId); break; } }
+    save(d); setModal(null);
+  };
+  const setTaskStatus=(taskId,status,pId)=>{
+    const d=structuredClone(data);
+    for(const ws of d.workspaces){ const proj=ws.projects.find(p=>p.id===pId); if(proj){ const t=proj.tasks.find(t=>t.id===taskId); if(t) t.status=status; break; } }
+    save(d);
+  };
+  const addWorkspace=name=>{
+    const d=structuredClone(data); const id=uid();
+    d.workspaces.push({id,name,color:WS_COLORS[d.workspaces.length%WS_COLORS.length],projects:[]});
+    save(d); setWsId(id); setProjId(null);
+  };
+  const addProject=name=>{
+    const d=structuredClone(data); const ws=d.workspaces.find(w=>w.id===wsId); if(!ws) return;
+    const id=uid(); ws.projects.push({id,name,tasks:[]});
+    save(d); setProjId(id);
+  };
+  const deleteWorkspace=id=>{
+    if(!window.confirm("Delete this workspace and all its projects?")) return;
+    const d=structuredClone(data); d.workspaces=d.workspaces.filter(w=>w.id!==id); save(d);
+  };
+  const deleteProject=(wId,pId)=>{
+    if(!window.confirm("Delete this project and all its tasks?")) return;
+    const d=structuredClone(data); const ws=d.workspaces.find(w=>w.id===wId);
+    if(ws) ws.projects=ws.projects.filter(p=>p.id!==pId);
+    save(d); if(projId===pId) setProjId(null);
+  };
+  const renameItem=(type,id,name)=>{
+    const d=structuredClone(data);
+    if(type==="ws"){ const ws=d.workspaces.find(w=>w.id===id); if(ws) ws.name=name; }
+    if(type==="proj"){ for(const ws of d.workspaces){ const proj=ws.projects.find(p=>p.id===id); if(proj){ proj.name=name; break; } } }
+    save(d); setEditingName(null);
+  };
+
+  const tasks=(project?.tasks||[]).filter(t=>{
+    if(search&&!t.title.toLowerCase().includes(search.toLowerCase())&&!t.notes.toLowerCase().includes(search.toLowerCase())) return false;
+    if(fStatus!=="all"&&t.status!==fStatus) return false;
+    if(fPriority!=="all"&&t.priority!==fPriority) return false;
+    return true;
+  });
+  const allTasks=project?.tasks||[];
+  const doneCt=allTasks.filter(t=>t.status==="done").length;
+  const pct=allTasks.length?Math.round((doneCt/allTasks.length)*100):0;
+
+  const sidebarProps={data,wsId,projId,setWsId:id=>{setWsId(id);setProjId(null);},setProjId,onAddWs:()=>setQuickModal({type:"ws"}),onAddProj:()=>setQuickModal({type:"proj"}),onDelWs:deleteWorkspace,onDelProj:deleteProject,editingName,setEditingName,onRename:renameItem};
+
+  return (
+    <div style={{display:"flex",height:"100vh",background:"#080c14",overflow:"hidden",color:"#e2e8f0"}}>
+      {/* Desktop sidebar */}
+      <div className="sb-desktop" style={{width:230,flexShrink:0,background:"#060a12",borderRight:"1px solid #0f172a",display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        <SidebarInner {...sidebarProps}/>
+      </div>
+
+      {/* Mobile sidebar overlay */}
+      {sidebarOpen && (
+        <div className="sb-mobile" style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",zIndex:200,display:"flex"}} onClick={()=>setSidebarOpen(false)}>
+          <div style={{width:240,background:"#060a12",borderRight:"1px solid #0f172a",height:"100%"}} onClick={e=>e.stopPropagation()}>
+            <SidebarInner {...{...sidebarProps,setWsId:id=>{setWsId(id);setProjId(null);setSidebarOpen(false);},setProjId:id=>{setProjId(id);setSidebarOpen(false);}}}/>
+          </div>
+        </div>
+      )}
+
+      {/* Main content */}
+      <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden",minWidth:0}}>
+        <div style={{padding:"16px 20px 0",flexShrink:0}}>
+          <div className="header-row" style={{display:"flex",alignItems:"center",gap:10,marginBottom:14}}>
+            <button className="mob-btn bh" onClick={()=>setSidebarOpen(true)} style={{display:"none",alignItems:"center",justifyContent:"center",background:"#0f172a",border:"1px solid #1e293b",borderRadius:8,color:"#94a3b8",cursor:"pointer",padding:"7px 10px",fontSize:16}}>☰</button>
+            <div style={{flex:1,minWidth:0}}>
+              {workspace && <div style={{fontSize:11,fontWeight:600,color:accent,textTransform:"uppercase",letterSpacing:1,marginBottom:2}}>{workspace.name}</div>}
+              <div style={{fontSize:21,fontWeight:800,color:"#f1f5f9",letterSpacing:"-0.6px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{project?.name||"Select a project"}</div>
+            </div>
+            {project && (
+              <div style={{display:"flex",gap:8,alignItems:"center",flexShrink:0,flexWrap:"wrap"}}>
+                <div style={{display:"flex",background:"#0d1420",borderRadius:8,border:"1px solid #0f172a",overflow:"hidden"}}>
+                  {[["kanban","⊞ Board"],["list","≡ List"]].map(([v,lbl])=>(
+                    <button key={v} onClick={()=>setView(v)} style={{padding:"6px 12px",background:view===v?accent:"transparent",border:"none",color:view===v?"#fff":"#475569",cursor:"pointer",fontSize:12,fontWeight:600,transition:"all 0.15s"}}>
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <button className="bh" onClick={()=>{ const t={id:uid(),title:"",notes:"",status:"todo",priority:"medium",dueDate:"",createdAt:new Date().toISOString()}; setModal({task:t,pId:projId,isNew:true}); }} style={{padding:"7px 14px",background:accent,border:"none",borderRadius:8,color:"#fff",cursor:"pointer",fontSize:12,fontWeight:700,letterSpacing:0.3}}>+ Add Task</button>
+              </div>
+            )}
+          </div>
+
+          {project && (
+            <div className="filter-row" style={{display:"flex",gap:8,alignItems:"center",marginBottom:18,flexWrap:"wrap"}}>
+              <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="🔍 Search tasks…" style={{background:"#0d1420",border:"1px solid #0f172a",borderRadius:8,padding:"6px 12px",color:"#cbd5e1",fontSize:12,outline:"none",width:170,minWidth:120}}/>
+              <select value={fStatus} onChange={e=>setFStatus(e.target.value)} style={{background:"#0d1420",border:"1px solid #0f172a",borderRadius:8,padding:"6px 10px",color:"#64748b",fontSize:12,cursor:"pointer",outline:"none"}}>
+                <option value="all">All statuses</option>
+                {STATUSES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+              <select value={fPriority} onChange={e=>setFPriority(e.target.value)} style={{background:"#0d1420",border:"1px solid #0f172a",borderRadius:8,padding:"6px 10px",color:"#64748b",fontSize:12,cursor:"pointer",outline:"none"}}>
+                <option value="all">All priorities</option>
+                {PRIORITIES.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}
+              </select>
+              <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
+                <span style={{fontSize:11,color:"#475569"}}>{doneCt}/{allTasks.length}</span>
+                <div style={{width:70,height:5,background:"#0f172a",borderRadius:3,overflow:"hidden"}}>
+                  <div style={{width:`${pct}%`,height:"100%",background:accent,borderRadius:3,transition:"width 0.4s ease"}}/>
+                </div>
+                <span style={{fontSize:12,color:accent,fontWeight:700}}>{pct}%</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div style={{flex:1,overflow:"auto",padding:"0 20px 24px"}}>
+          {!project
+            ? <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",height:"60vh",gap:14,color:"#334155"}}>
+                <div style={{fontSize:44}}>📋</div>
+                <div style={{fontSize:18,fontWeight:700,color:"#475569"}}>No project selected</div>
+                <div style={{fontSize:13}}>Create a project to start tracking tasks</div>
+                <button className="bh" onClick={()=>setQuickModal({type:"proj"})} style={{padding:"10px 20px",background:"#3b82f6",border:"none",borderRadius:10,color:"#fff",cursor:"pointer",fontSize:13,fontWeight:700}}>+ New Project</button>
+              </div>
+            : view==="kanban"
+              ? <KanbanBoard tasks={tasks} projId={projId} onEdit={t=>setModal({task:{...t},pId:projId})} onStatus={setTaskStatus} onAdd={st=>{ const t={id:uid(),title:"",notes:"",status:st,priority:"medium",dueDate:"",createdAt:new Date().toISOString()}; setModal({task:t,pId:projId,isNew:true}); }}/>
+              : <ListView tasks={tasks} projId={projId} onEdit={t=>setModal({task:{...t},pId:projId})} onStatus={setTaskStatus}/>
+          }
+        </div>
+      </div>
+
+      {modal && <TaskModal task={modal.task} pId={modal.pId} isNew={modal.isNew} onSave={saveTask} onDelete={deleteTask} onClose={()=>setModal(null)}/>}
+      {quickModal && <QuickModal title={quickModal.type==="ws"?"New Workspace":`New Project${workspace?` in ${workspace.name}`:""}`} placeholder={quickModal.type==="ws"?"e.g. My Agency, Freelance Work…":"e.g. Website Redesign, Q4 Campaign…"} onConfirm={name=>{ if(quickModal.type==="ws") addWorkspace(name); else addProject(name); setQuickModal(null); }} onClose={()=>setQuickModal(null)}/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
